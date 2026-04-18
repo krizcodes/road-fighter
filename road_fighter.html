@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Road Fighter — Computer Graphics Mini Project</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{background:#111;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;font-family:monospace;color:#fff}
+    h1{font-size:20px;font-weight:500;letter-spacing:2px;color:#f5c518;margin-bottom:8px}
+    #hud{display:flex;gap:18px;font-size:13px;color:#aaa;margin-bottom:10px}
+    #hud b{color:#fff;font-weight:500}
+    #canvasWrap{position:relative;display:inline-block}
+    canvas{display:block;border-radius:8px;border:1px solid #333}
+    #overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border-radius:8px;background:rgba(0,0,0,0.62)}
+    #omsg{font-size:22px;font-weight:500;color:#f5c518;letter-spacing:1px}
+    #osub{font-size:12px;color:#bbb;text-align:center;line-height:1.8}
+    #obtn{margin-top:6px;padding:8px 26px;border-radius:8px;border:1px solid #555;background:#1a1a1a;color:#fff;font-size:13px;cursor:pointer;font-family:monospace}
+    #obtn:hover{background:#2c2c2c}
+    #dpad{display:none;flex-direction:column;align-items:center;gap:4px;margin-top:12px}
+    #dpad .dr{display:flex;gap:4px}
+    .dk{width:50px;height:50px;border-radius:8px;border:1px solid #333;background:#1a1a1a;color:#fff;font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center;user-select:none}
+    .dk:active{background:#2c2c2c}
+    #hint{margin-top:10px;font-size:11px;color:#555}
+    @media(pointer:coarse){#dpad{display:flex}}
+  </style>
+</head>
+<body>
+  <h1>ROAD FIGHTER</h1>
+  <div id="hud">Score:<b id="sc">0</b> Best:<b id="bs">0</b> Speed:<b id="spd">2.5</b> Lives:<b id="lv">3</b></div>
+  <div id="canvasWrap">
+    <canvas id="c" width="340" height="520"></canvas>
+    <div id="overlay">
+      <div id="omsg">Road Fighter</div>
+      <div id="osub">Dodge traffic to survive!<br>W A S D  or  Arrow Keys to move<br>3 lives — don't crash!</div>
+      <button id="obtn">Start Game</button>
+    </div>
+  </div>
+  <div id="dpad">
+    <div class="dr"><button class="dk" id="du">▲</button></div>
+    <div class="dr"><button class="dk" id="dl">◄</button><button class="dk" id="dd">▼</button><button class="dk" id="dr2">►</button></div>
+  </div>
+  <div id="hint">W A S D  or  Arrow Keys to move</div>
+
+<script>
+const canvas=document.getElementById('c');
+const ctx=canvas.getContext('2d');
+const W=340,H=520;
+const LANES=5,ROAD_L=40,ROAD_R=300;
+const ROAD_W=ROAD_R-ROAD_L,LANE_W=ROAD_W/LANES;
+const PW=28,PH=44,TW=26,TH=40;
+
+function laneX(col){return ROAD_L+col*LANE_W+LANE_W/2;}
+
+let player,traffic,score,best=0,lives,running=false,dead=false,raf,frame=0;
+let roadY=0,spawnTimer=0,gameSpeed,invincible=0,particles=[];
+
+const CAR_COLORS=['#e74c3c','#3498db','#f39c12','#9b59b6','#1abc9c','#e67e22','#e91e63'];
+const TRAFFIC_TYPES=['sedan','truck','taxi'];
+
+function initGame(){
+  player={col:2,y:H-80};
+  traffic=[];score=0;lives=3;frame=0;spawnTimer=0;gameSpeed=2.5;
+  dead=false;invincible=0;particles=[];
+  updateHUD();spawnTraffic();
+}
+
+function updateHUD(){
+  document.getElementById('sc').textContent=score;
+  document.getElementById('bs').textContent=best;
+  document.getElementById('spd').textContent=Math.floor(gameSpeed*10)/10;
+  document.getElementById('lv').textContent=lives;
+}
+
+function spawnTraffic(){
+  const col=Math.floor(Math.random()*LANES);
+  const type=TRAFFIC_TYPES[Math.floor(Math.random()*TRAFFIC_TYPES.length)];
+  const color=CAR_COLORS[Math.floor(Math.random()*CAR_COLORS.length)];
+  traffic.push({col,y:-TH-10,type,color,speed:gameSpeed+(Math.random()*1.2)});
+}
+
+function movePlayer(dir){
+  if(!running||dead)return;
+  if(dir==='left'&&player.col>0)player.col--;
+  else if(dir==='right'&&player.col<LANES-1)player.col++;
+  else if(dir==='up'&&player.y>H*0.3)player.y-=LANE_W;
+  else if(dir==='down'&&player.y<H-60)player.y+=LANE_W;
+}
+
+function startGame(){
+  document.getElementById('overlay').style.display='none';
+  initGame();running=true;
+  cancelAnimationFrame(raf);loop();
+}
+
+function gameOver(){
+  dead=true;running=false;
+  if(score>best)best=score;
+  document.getElementById('omsg').textContent='Game Over!';
+  document.getElementById('osub').textContent='Score: '+score+'\nPress Play Again to retry';
+  document.getElementById('obtn').textContent='Play Again';
+  document.getElementById('overlay').style.display='flex';
+}
+
+function loop(){update();draw();raf=requestAnimationFrame(loop);}
+
+function update(){
+  if(!running)return;
+  frame++;
+  roadY=(roadY+gameSpeed*1.8)%(H/6);
+  if(frame%60===0){score++;if(score%10===0)gameSpeed=Math.min(gameSpeed+0.3,7);}
+  updateHUD();
+  spawnTimer++;
+  const interval=Math.max(38,90-score*1.2);
+  if(spawnTimer>=interval){spawnTimer=0;spawnTraffic();}
+  traffic.forEach(t=>t.y+=t.speed);
+  traffic=traffic.filter(t=>t.y<H+60);
+  particles=particles.filter(p=>p.life>0);
+  particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=0.15;p.life-=0.04;});
+  if(invincible>0){invincible--;return;}
+  const px=laneX(player.col),py=player.y;
+  for(const t of traffic){
+    const tx=laneX(t.col),ty=t.y;
+    if(Math.abs(px-tx)<(PW/2+TW/2-4)&&Math.abs(py-ty)<(PH/2+TH/2-4)){
+      spawnExplosion(px,py);
+      lives--;updateHUD();
+      if(lives<=0){gameOver();return;}
+      invincible=90;break;
+    }
+  }
+}
+
+function spawnExplosion(x,y){
+  for(let i=0;i<14;i++){
+    const a=Math.random()*Math.PI*2,s=1.5+Math.random()*3;
+    particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-2,life:1,color:['#ff6b35','#ffd700','#ff4444','#fff'][Math.floor(Math.random()*4)]});
+  }
+}
+
+function draw(){
+  ctx.fillStyle='#1a1a2e';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#2d2d2d';ctx.fillRect(ROAD_L,0,ROAD_W,H);
+  ctx.fillStyle='#f5c518';
+  ctx.fillRect(ROAD_L,0,4,H);ctx.fillRect(ROAD_R-4,0,4,H);
+  ctx.setLineDash([24,16]);ctx.lineWidth=2;ctx.strokeStyle='rgba(255,255,255,0.18)';
+  for(let i=1;i<LANES;i++){
+    const lx=ROAD_L+i*LANE_W;
+    ctx.beginPath();ctx.moveTo(lx,-roadY%40);ctx.lineTo(lx,H);ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.fillStyle='#444';ctx.fillRect(0,0,ROAD_L,H);ctx.fillRect(ROAD_R,0,W-ROAD_R,H);
+  ctx.fillStyle='#555';
+  for(let y=-roadY%40;y<H;y+=40){ctx.fillRect(0,y,ROAD_L,20);ctx.fillRect(ROAD_R,y,W-ROAD_R,20);}
+  traffic.forEach(t=>drawTrafficCar(laneX(t.col),t.y,t.color,t.type));
+  if(invincible===0||Math.floor(invincible/6)%2===0)drawPlayerCar(laneX(player.col),player.y);
+  particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,4,0,Math.PI*2);ctx.fill();});
+  ctx.globalAlpha=1;
+  for(let i=0;i<3;i++){ctx.fillStyle=i<lives?'#e74c3c':'#444';drawHeart(W-18-i*20,14,7);}
+  ctx.fillStyle='rgba(0,0,0,0.4)';ctx.fillRect(6,4,72,22);
+  ctx.fillStyle='#fff';ctx.font='bold 13px monospace';ctx.textAlign='left';ctx.fillText('SC:'+score,10,19);
+}
+
+function drawHeart(x,y,s){
+  ctx.beginPath();ctx.moveTo(x,y+s*0.3);
+  ctx.bezierCurveTo(x,y-s*0.3,x-s,y-s*0.3,x-s,y+s*0.3);
+  ctx.bezierCurveTo(x-s,y+s,x,y+s*1.4,x,y+s*1.4);
+  ctx.bezierCurveTo(x,y+s*1.4,x+s,y+s,x+s,y+s*0.3);
+  ctx.bezierCurveTo(x+s,y-s*0.3,x,y-s*0.3,x,y+s*0.3);
+  ctx.fill();
+}
+
+function drawPlayerCar(x,y){
+  const w=PW,h=PH;
+  ctx.fillStyle='#2980b9';ctx.beginPath();ctx.roundRect(x-w/2,y-h/2,w,h,5);ctx.fill();
+  ctx.fillStyle='#1a5f8a';ctx.beginPath();ctx.roundRect(x-w/2+4,y-h/2+8,w-8,h*0.45,3);ctx.fill();
+  ctx.fillStyle='rgba(140,210,255,0.85)';ctx.beginPath();ctx.roundRect(x-w/2+5,y-h/2+10,w-10,12,2);ctx.fill();
+  ctx.fillStyle='rgba(140,210,255,0.7)';ctx.beginPath();ctx.roundRect(x-w/2+5,y+h/2-20,w-10,10,2);ctx.fill();
+  ctx.fillStyle='#111';
+  ctx.beginPath();ctx.roundRect(x-w/2-3,y-h/2+6,7,12,2);ctx.fill();
+  ctx.beginPath();ctx.roundRect(x+w/2-4,y-h/2+6,7,12,2);ctx.fill();
+  ctx.beginPath();ctx.roundRect(x-w/2-3,y+h/2-18,7,12,2);ctx.fill();
+  ctx.beginPath();ctx.roundRect(x+w/2-4,y+h/2-18,7,12,2);ctx.fill();
+  ctx.fillStyle='#ffe066';ctx.fillRect(x-w/2+3,y-h/2,6,4);ctx.fillRect(x+w/2-9,y-h/2,6,4);
+  ctx.fillStyle='#e74c3c';ctx.fillRect(x-w/2+3,y+h/2-4,6,4);ctx.fillRect(x+w/2-9,y+h/2-4,6,4);
+}
+
+function drawTrafficCar(x,y,color,type){
+  const w=TW,h=type==='truck'?52:TH;
+  ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x-w/2,y-h/2,w,h,4);ctx.fill();
+  ctx.fillStyle='rgba(0,0,0,0.25)';ctx.beginPath();ctx.roundRect(x-w/2+3,y-h/2+7,w-6,h*0.44,3);ctx.fill();
+  ctx.fillStyle='rgba(180,230,255,0.75)';ctx.beginPath();ctx.roundRect(x-w/2+4,y+h/2-18,w-8,11,2);ctx.fill();
+  ctx.fillStyle='rgba(180,230,255,0.6)';ctx.beginPath();ctx.roundRect(x-w/2+4,y-h/2+9,w-8,10,2);ctx.fill();
+  ctx.fillStyle='#111';
+  ctx.beginPath();ctx.roundRect(x-w/2-3,y-h/2+5,6,10,2);ctx.fill();
+  ctx.beginPath();ctx.roundRect(x+w/2-3,y-h/2+5,6,10,2);ctx.fill();
+  ctx.beginPath();ctx.roundRect(x-w/2-3,y+h/2-15,6,10,2);ctx.fill();
+  ctx.beginPath();ctx.roundRect(x+w/2-3,y+h/2-15,6,10,2);ctx.fill();
+  ctx.fillStyle='#ffe066';ctx.fillRect(x-w/2+3,y+h/2-4,5,4);ctx.fillRect(x+w/2-8,y+h/2-4,5,4);
+  if(type==='taxi'){
+    ctx.fillStyle='#000';ctx.fillRect(x-w/2,y-3,w,6);
+    ctx.fillStyle='#ffe066';for(let i=0;i<4;i++)ctx.fillRect(x-w/2+i*8,y-2,5,4);
+  }
+}
+
+const keys={};
+document.addEventListener('keydown',e=>{
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','w','a','s','d'].includes(e.key))e.preventDefault();
+  if(keys[e.key])return;keys[e.key]=true;
+  if(!running){startGame();return;}
+  if(e.key==='ArrowLeft'||e.key==='a')movePlayer('left');
+  else if(e.key==='ArrowRight'||e.key==='d')movePlayer('right');
+  else if(e.key==='ArrowUp'||e.key==='w')movePlayer('up');
+  else if(e.key==='ArrowDown'||e.key==='s')movePlayer('down');
+});
+document.addEventListener('keyup',e=>{keys[e.key]=false;});
+document.getElementById('du').addEventListener('click',()=>{if(!running)startGame();else movePlayer('up');});
+document.getElementById('dd').addEventListener('click',()=>{if(!running)startGame();else movePlayer('down');});
+document.getElementById('dl').addEventListener('click',()=>{if(!running)startGame();else movePlayer('left');});
+document.getElementById('dr2').addEventListener('click',()=>{if(!running)startGame();else movePlayer('right');});
+document.getElementById('obtn').addEventListener('click',startGame);
+
+initGame();draw();
+</script>
+</body>
+</html>
